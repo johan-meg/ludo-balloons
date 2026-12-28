@@ -4877,6 +4877,17 @@ function leave(q){
 function hostNew(){bots=null;const A="ABCDEFGHJKMNPQRSTVWXYZ";code="";for(let i=0;i<5;i++)code+=A[Engine.rnd(A.length)];S=Engine.create(code);S.host=ME;Engine.option(S,opts());Engine.join(S,ME,name,PUB);connect();push()}
 function joinGo(c){code=c;V=null;hostPub=null;err="";beac=null;lastPong=askedAt=Date.now();connect();draw()}
 
+// For the games: call this once when a game ends and a person (not a robot) has won. The fun room reads it for its trophies and hall of fame.
+// g: the game's key in the room, id: the room code and game number, name: the winner's name, me: did this device's player win?
+// It stays in this browser. A game at another web address, or in its own app, can't reach the room.
+function roomWin(g, id, name, me) {
+  try {
+    const k = "funroom.wins", l = JSON.parse(localStorage.getItem(k) || "[]");
+    if (l.some(w => w.g === g && w.id === id)) return;
+    l.push({ g, id, n: String(name).slice(0, 14), me: !!me, t: Date.now() });
+    localStorage.setItem(k, JSON.stringify(l.slice(-400)));
+  } catch (e) {}
+}
 /* Screens and buttons. The valley itself is in stage.js, the phones in net.js. */
 let bots=null;
 const $=q=>document.querySelector(q),app=$("#app"),sheet=$("#sheet"),box=$("#sheet>div"),fxBox=$("#fx");
@@ -4901,7 +4912,10 @@ async function dice(n,who,c,q=1){const o=[1,2,3,4,5,6].filter(x=>x!==n&&x!==7-n)
 let seen=0,line=[],running=false,cur=null,emoSeen=0,stuck=0,windNow=null;
 function resetShow(){seen=0;line=[];cur=null;windNow=null;emoSeen=0;tags(null);Stage.clear()}
 function snap(v){seen=v.evId;line=[];Stage.sync(v.players,true)}
-function setV(v){const old=V;V=v;sentAt=0;if(!bots){LS.s("in",{code:v.code,host:isHost()});tabLive(v.code)}
+/* A person's win goes to the fun room's hall of fame. The name is read from the log, because a friend who takes over a
+   robot after the race also gets its place as winner, and must not get its trophy. */
+let wonId="";function tellRoom(v){if(v.phase!=="over"||!v.winner)return;const n=NAMES.find(n=>v.log.includes(n+" landed every balloon and won!")),id=v.code+(v.sid||"")+"-"+v.gid;if(!n||id===wonId)return;wonId=id;roomWin("ludo",id,n,v.winner===ME)}
+function setV(v){const old=V;V=v;sentAt=0;tellRoom(v);if(!bots){LS.s("in",{code:v.code,host:isHost()});tabLive(v.code)}
  if(!old){resetShow();emoSeen=v.emo?v.emo.id:0;snap(v);const m=v.players.find(p=>p.pid===ME);if(m&&!bots&&m.name!==name&&v.phase==="lobby")toast(name+" is already taken, so you are "+m.name+". Tap Change to pick another.");if(m&&v.log.some(l=>l.startsWith(m.name+" took over"))&&v.phase==="play")toast("You're in! You fly the "+TEAMS[m.col][0].toLowerCase()+" balloons.")}
  else{if(old.phase!==v.phase||old.gid!==v.gid)close();if(old.gid!==v.gid||v.phase==="lobby"){line=[];seen=old.gid!==v.gid&&v.evs.length?v.evs[0].id-1:v.evId;Stage.sync(v.players,true)}else{for(const p of v.players){const o=!p.bot&&old.players.find(o=>o.bot&&o.col===p.col);if(o&&!old.players.some(q=>q.pid===p.pid)&&!v.players.some(q=>q.pid===o.pid))toast(p.name+" takes over from "+o.name)}Stage.sync(v.players,false)}}
  const L=v.evs.filter(e=>e.id>seen);if(L.length){if(L[0].id>seen+1||L.length>5||document.hidden&&L.length>1){if(!running)snap(v);else{line=[];seen=v.evId}}else{line.push(...L);seen=v.evId}}
@@ -4973,7 +4987,7 @@ function names(){const t=taken_(),m=myName();show(`<h2>Choose your pilot name</h
 function setName(n){const lob=V&&V.phase==="lobby";name=n;LS.s("name",n);Sound.pop();if(lob)act({t:"name",n});else{const c=$("#cd")?.value;was="";home();if(c)$("#cd").value=c}}
 function shuffle(){const f=NAMES.filter(n=>n!==myName()&&!taken_().includes(n));setName(f[Engine.rnd(f.length)])}
 function menu(){show(`<h2>${esc(GAME)}</h2>${bots?"":`<p>Game code <b>${esc(V.code)}</b></p>`}<div class="stack"><button class="soft" data-a="sound">Sound: ${Sound.on?"on":"off"}</button><button class="soft" data-a="rules">How to play</button><button class="soft" data-a="log">What happened so far</button><button class="soft" data-a="quit">Leave the game</button><button class="go" data-a="close">Back to the valley</button></div>`)}
-function solo(){close();LS.s("name",name);code="ROBOT";bots=true;S=Engine.create(code);S.host=ME;Engine.option(S,opts());Engine.join(S,ME,name,PUB);Engine.color(S,ME,LS.g("col")||0);Engine.fill(S);startAt=Date.now();V=null;Engine.start(S);push()}
+function solo(){close();LS.s("name",name);code="ROBOT";bots=true;S=Engine.create(code);S.sid=Date.now();S.host=ME;Engine.option(S,opts());Engine.join(S,ME,name,PUB);Engine.color(S,ME,LS.g("col")||0);Engine.fill(S);startAt=Date.now();V=null;Engine.start(S);push()}
 function choose(i){if(V&&V.pend&&!running&&V.players[V.turn]?.pid===ME){tags(null);Stage.choose();act({t:"move",i})}}
 document.addEventListener("click",e=>{
  if(e.target===Stage.cv){const r=Stage.cv.getBoundingClientRect(),i=Stage.pick(e.clientX-r.left,e.clientY-r.top);if(i!=null)choose(i);return}
@@ -4989,7 +5003,7 @@ document.addEventListener("click",e=>{
   case"close":close();break;case"names":names();break;case"shuffle":shuffle();break;case"rules":rules();break;case"windinfo":windInfo();break;case"menu":menu();break;case"sound":Sound.toggle();menu();break;
   case"log":show(`<h2>What happened so far</h2><ul class="how">${V.log.slice().reverse().map(l=>`<li>${esc(l)}</li>`).join("")}</ul><button class="go" data-a="close">Back</button>`);break;
   case"solo":soloSet();break;case"sologo":solo();break;
-  case"soloon":{const s=LS.g("solo");if(!s)break;code="ROBOT";bots=true;S=s;S.host=ME;V=null;push();break}
+  case"soloon":{const s=LS.g("solo");if(!s)break;code="ROBOT";bots=true;S=s;S.sid=S.sid||Date.now();S.host=ME;V=null;push();break}
   case"host":err="";LS.s("name",name);hostNew();break;
   case"join":{LS.s("name",name);const c=$("#cd").value.trim().toUpperCase();if(!/^[A-Z]{5}$/.test(c)){toast("The code is 5 letters");break}if(LS.g("host")?.code===c){show(`<h2>You're hosting this game</h2><p>Game ${c} is hosted on this phone. If it's open in another tab, go back to that tab. Otherwise carry on here.</p><div class="row"><button class="soft" data-a="close">Back</button><button class="go" data-a="resume">Carry on</button></div>`);break}joinGo(c);break}
   case"rejoin":joinGo(LS.g("in").code);break;
